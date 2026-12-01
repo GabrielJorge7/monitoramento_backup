@@ -449,13 +449,15 @@
             if (bytes < 1024 * 1024) return `${(bytes / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} KB`;
             return `${(bytes / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
         };
-        const statusLabel = status => ({ ok: "OK", atrasado: "ATRASADO", invalido: "INVÁLIDO", sem_backup: "SEM BACKUP", nao_verificado: "NÃO VERIFICADO", nao_configurado: "NÃO CONFIGURADO", indisponivel: "INDISPONÍVEL", pasta_indisponivel: "PASTA INDISPONÍVEL", ausente_local: "AUSENTE LOCALMENTE", suspeito_tamanho: "SUSPEITO: TAMANHO MENOR" }[status] || String(status || "DESCONHECIDO").toUpperCase());
-        const statusClass = status => status === "ok" ? "ok" : (["atrasado", "nao_configurado", "nao_verificado", "suspeito_tamanho", "ausente_local", "pasta_indisponivel"].includes(status) ? "warn" : "bad");
+        const statusLabel = status => ({ ok: "OK", local_ok: "CONFERE LOCAL", caminho_divergente: "PASTA DIFERENTE", atrasado: "ATRASADO", invalido: "INVÁLIDO", sem_backup: "SEM BACKUP", nao_verificado: "NÃO VERIFICADO", nao_configurado: "NÃO CONFIGURADO", indisponivel: "INDISPONÍVEL", pasta_indisponivel: "PASTA INDISPONÍVEL", ausente_local: "AUSENTE LOCALMENTE", suspeito_tamanho: "SUSPEITO: TAMANHO MENOR" }[status] || String(status || "DESCONHECIDO").toUpperCase());
+        const statusClass = status => status === "ok" ? "ok" : (["atrasado", "nao_configurado", "nao_verificado", "suspeito_tamanho", "ausente_local", "pasta_indisponivel", "local_ok", "caminho_divergente"].includes(status) ? "warn" : "bad");
         const statusReason = (status, detail) => String(detail || ({
             nao_configurado: "Nenhum terminal foi configurado para este servidor.",
             ausente: "O arquivo não foi encontrado no terminal configurado.",
             ausente_local: "O arquivo não está na pasta sincronizada; o upload pode estar pendente.",
             pasta_indisponivel: "A pasta sincronizada não está acessível neste computador.",
+            local_ok: "O caminho relativo e o tamanho conferem na pasta local. O estado do upload remoto não é consultado.",
+            caminho_divergente: "O arquivo com o mesmo nome foi encontrado em outra pasta/dia, não no caminho esperado.",
             incompleto: "O arquivo do terminal possui tamanho diferente do arquivo de origem.",
             invalido: "A validação do arquivo falhou.",
             nao_verificado: "O arquivo não pôde ser validado porque o executável necessário não está disponível."

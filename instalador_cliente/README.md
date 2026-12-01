@@ -107,6 +107,16 @@ O monitor tambem grava diagnosticos em:
 
 Na verificacao de nuvem por pasta sincronizada, `Pasta indisponivel` indica que o caminho nao foi encontrado e `Ausente localmente` indica que a pasta existe, mas o arquivo ainda nao apareceu nela.
 
+A validacao compara o caminho relativo, nome e tamanho do arquivo; nomes de dias em ingles e portugues sao tratados como equivalentes. `Confere local` confirma apenas a copia visivel no computador, nao o termino do upload remoto. `Pasta diferente` indica que o mesmo nome foi achado em outro dia/caminho.
+
+Estados da verificacao:
+
+- `CONFERE LOCAL`: caminho relativo e tamanho conferem na pasta sincronizada; o estado remoto do upload nao e consultado.
+- `INCOMPLETO`: existe arquivo no caminho esperado, mas o tamanho difere da origem.
+- `PASTA DIFERENTE`: o mesmo nome existe em outra pasta/dia, nao no local relativo esperado.
+- `AUSENTE LOCALMENTE`: nao foi encontrado arquivo com esse nome na pasta sincronizada.
+- `PASTA INDISPONIVEL`: a raiz local configurada nao esta acessivel.
+
 Para conferir a tarefa:
 
 ```powershell

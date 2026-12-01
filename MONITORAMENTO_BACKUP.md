@@ -44,6 +44,10 @@ O monitor tambem grava um log local em `C:\ProgramData\InovaFarma\MonitoramentoB
 
 Na verificacao por pasta sincronizada, `Pasta indisponivel` significa que o caminho configurado nao existe ou nao esta acessivel; `Ausente localmente` significa que a pasta existe, mas o arquivo ainda nao apareceu nela. Esses estados nao confirmam diretamente o upload na nuvem.
 
+A validacao da nuvem compara o caminho relativo do arquivo, o nome e o tamanho, para nao confundir backups com o mesmo nome de dias diferentes. Pastas de dia em ingles e portugues sao consideradas equivalentes (por exemplo, `Friday` e `SEXTA-FEIRA`). `Confere local` indica que o caminho e o tamanho correspondem na pasta sincronizada, mas nao confirma que o provedor concluiu o envio remoto. `Pasta diferente` indica que o nome existe em outra pasta/dia; `Incompleto` indica tamanho divergente no caminho esperado.
+
+A correspondencia de nuvem usa o caminho relativo do arquivo, nome e tamanho, normalizando nomes de dias em ingles e portugues (por exemplo, `Friday` e `SEXTA-FEIRA`). Assim, um arquivo de mesmo nome encontrado em outro dia nao sera aceito como copia correta. `Confere local` indica que caminho e tamanho batem na pasta sincronizada; nao confirma que o provedor concluiu o envio remoto. `Pasta diferente` indica que o nome foi encontrado em outro caminho e deve ser revisado.
+
 ### Backup manual opcional
 
 O monitor sempre verifica os backups do serviço em `C:\InovaFarma\BACKUP`. Para incluir uma pasta onde os backups manuais são salvos, adicione caminhos em `ManualBackupRoots`:
@@ -110,7 +114,7 @@ Use um objeto para cada terminal. Para um único terminal, mantenha apenas um ob
 
 O monitor verifica, sem fazer upload ou apagar arquivos, a pasta local sincronizada pelo OneDrive, Google Drive ou MEGA. A consulta procura o mesmo nome do backup e compara o tamanho. Essa abordagem depende do aplicativo de sincronizacao ter concluido o upload; ela nao confirma diretamente o estado interno da nuvem.
 
-O instalador grafico possui a secao `Nuvem (opcional)`. Se a loja nao usa nuvem, selecione `Nenhuma` ou deixe a configuracao vazia. Nesse caso, o instalador grava `CloudTargets: []` e o monitor continua funcionando normalmente. Se escolher um provedor, informe a pasta local que o aplicativo mantem sincronizada.
+O instalador grafico oferece configuracoes opcionais separadas para `Nuvem`, `Backup manual` e `Terminais`. Se nao forem usados, podem ficar vazios: `CloudTargets`, `ManualBackupRoots` e `Terminais` serao gravados como listas vazias e o monitor continua funcionando normalmente. A nuvem recebe a pasta sincronizada; backups manuais recebem uma ou mais pastas locais; terminais recebem nome e caminho de compartilhamento.
 
 Exemplo de configuracao:
 

@@ -29,7 +29,18 @@ function Get-BackupRoots([object]$config) {
     }
 
     foreach ($manualRoot in @($config.ManualBackupRoots)) {
-        Add-Root ([string]$manualRoot) "manual"
+        $manualPath = if ($manualRoot -is [string]) {
+            [string]$manualRoot
+        } elseif ($manualRoot.LocalPath) {
+            [string]$manualRoot.LocalPath
+        } elseif ($manualRoot.Path) {
+            [string]$manualRoot.Path
+        } elseif ($manualRoot.Caminho) {
+            [string]$manualRoot.Caminho
+        } else {
+            ""
+        }
+        Add-Root $manualPath "manual"
     }
 
     if ($roots.Count -eq 0) {
@@ -144,6 +155,36 @@ function Get-ReplicationResult([System.IO.FileInfo]$source, [object]$config) {
     return $results
 }
 
+function ConvertTo-NormalizedCloudDirectory([string]$path) {
+    $segments = @($path -split "[\\/]+" | Where-Object { $_ })
+    $normalized = foreach ($segment in $segments) {
+        $value = $segment.Normalize([System.Text.NormalizationForm]::FormD) -replace "\p{Mn}", ""
+        $value = $value.ToLowerInvariant()
+        switch -Regex ($value) {
+            "^(monday|segunda-feira|segundafeira)$" { "weekday-monday"; break }
+            "^(tuesday|terca-feira|tercafeira)$" { "weekday-tuesday"; break }
+            "^(wednesday|quarta-feira|quartafeira)$" { "weekday-wednesday"; break }
+            "^(thursday|quinta-feira|quintafeira)$" { "weekday-thursday"; break }
+            "^(friday|sexta-feira|sextafeira)$" { "weekday-friday"; break }
+            "^(saturday|sabado)$" { "weekday-saturday"; break }
+            "^(sunday|domingo)$" { "weekday-sunday"; break }
+            default { $value }
+        }
+    }
+    return ($normalized -join "\")
+}
+
+function Get-RelativePathFromRoot([string]$path, [string]$root) {
+    $fullPath = [System.IO.Path]::GetFullPath($path)
+    $fullRoot = [System.IO.Path]::GetFullPath($root).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $fullPath.StartsWith($fullRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "O arquivo $fullPath nao esta dentro da raiz $fullRoot"
+    }
+    return $fullPath.Substring($fullRoot.Length)
+}
+
+if (-not $script:CloudFileIndex) { $script:CloudFileIndex = @{} }
+
 function Get-CloudTargets([object]$config) {
     return @($config.CloudTargets | Where-Object { $_ } | ForEach-Object {
         if ($_ -is [string]) {
@@ -154,7 +195,7 @@ function Get-CloudTargets([object]$config) {
     })
 }
 
-function Get-CloudReplicationResult([System.IO.FileInfo]$source, [object]$config) {
+function Get-CloudReplicationResult([System.IO.FileInfo]$source, [object]$config, [string]$sourceRoot) {
     $targets = @(Get-CloudTargets $config)
     if ($targets.Count -eq 0) {
         return @(@{ CloudId = $null; CloudNome = $null; Provider = $null; Status = "nao_configurado"; Detalhe = "Nenhuma nuvem configurada" })
@@ -169,16 +210,32 @@ function Get-CloudReplicationResult([System.IO.FileInfo]$source, [object]$config
                 continue
             }
 
-            $matchingFiles = @(Get-ChildItem -LiteralPath $cloudRoot -File -Force -Recurse -ErrorAction Stop | Where-Object Name -eq $source.Name)
-            $targetFile = $matchingFiles | Where-Object Length -eq $source.Length | Select-Object -First 1
-            if (-not $targetFile -and $matchingFiles.Count -eq 0) {
-                $results += @{ CloudId = [string]$cloud.Id; CloudNome = [string]$cloud.Nome; Provider = [string]$cloud.Provider; Status = "ausente_local"; Detalhe = "Arquivo nao encontrado na pasta sincronizada; o upload pode estar pendente" }
+            $cloudRootFull = [System.IO.Path]::GetFullPath($cloudRoot)
+            if (-not $script:CloudFileIndex.ContainsKey($cloudRootFull)) {
+                $script:CloudFileIndex[$cloudRootFull] = @(Get-ChildItem -LiteralPath $cloudRootFull -File -Force -Recurse -ErrorAction Stop)
+            }
+            $matchingFiles = @($script:CloudFileIndex[$cloudRootFull] | Where-Object Name -eq $source.Name)
+            $sourceRelativePath = Get-RelativePathFromRoot $source.FullName $sourceRoot
+            $sourceRelativeDirectory = ConvertTo-NormalizedCloudDirectory (Split-Path -Parent $sourceRelativePath)
+            $pathMatches = @($matchingFiles | Where-Object {
+                $cloudRelativePath = Get-RelativePathFromRoot $_.FullName $cloudRootFull
+                (ConvertTo-NormalizedCloudDirectory (Split-Path -Parent $cloudRelativePath)) -eq $sourceRelativeDirectory
+            })
+
+            if ($pathMatches.Count -eq 0 -and $matchingFiles.Count -gt 0) {
+                $foundLocations = @($matchingFiles | Select-Object -First 3 | ForEach-Object {
+                    Get-RelativePathFromRoot $_.FullName $cloudRootFull
+                }) -join "; "
+                $results += @{ CloudId = [string]$cloud.Id; CloudNome = [string]$cloud.Nome; Provider = [string]$cloud.Provider; Status = "caminho_divergente"; Detalhe = "Esperado em '$sourceRelativePath'; mesmo nome encontrado em: $foundLocations" }
+            } elseif ($pathMatches.Count -eq 0) {
+                $results += @{ CloudId = [string]$cloud.Id; CloudNome = [string]$cloud.Nome; Provider = [string]$cloud.Provider; Status = "ausente_local"; Detalhe = "Arquivo nao encontrado no caminho relativo esperado da pasta sincronizada: $sourceRelativePath" }
             } else {
-                if (-not $targetFile) { $targetFile = $matchingFiles[0] }
-                if ($targetFile.Length -ne $source.Length) {
-                    $results += @{ CloudId = [string]$cloud.Id; CloudNome = [string]$cloud.Nome; Provider = [string]$cloud.Provider; Status = "incompleto"; Detalhe = "Tamanho diferente: nuvem=$($targetFile.Length), origem=$($source.Length)" }
+                $targetFile = $pathMatches | Where-Object Length -eq $source.Length | Select-Object -First 1
+                if (-not $targetFile) {
+                    $candidateSizes = @($pathMatches | ForEach-Object { [string]$_.Length } | Select-Object -Unique) -join ", "
+                    $results += @{ CloudId = [string]$cloud.Id; CloudNome = [string]$cloud.Nome; Provider = [string]$cloud.Provider; Status = "incompleto"; Detalhe = "Caminho relativo confere, mas os tamanhos diferem. Origem=$($source.Length) bytes; nuvem=$candidateSizes bytes" }
                 } else {
-                    $results += @{ CloudId = [string]$cloud.Id; CloudNome = [string]$cloud.Nome; Provider = [string]$cloud.Provider; Status = "ok"; Detalhe = "Arquivo encontrado na pasta sincronizada; tamanho confere"; EnviadoEm = $targetFile.LastWriteTime }
+                    $results += @{ CloudId = [string]$cloud.Id; CloudNome = [string]$cloud.Nome; Provider = [string]$cloud.Provider; Status = "local_ok"; Detalhe = "Caminho relativo e tamanho conferem localmente. O estado de upload remoto do OneDrive nao e consultado."; EnviadoEm = $targetFile.LastWriteTime; CaminhoNuvem = $targetFile.FullName }
                 }
             }
         } catch {
@@ -189,7 +246,7 @@ function Get-CloudReplicationResult([System.IO.FileInfo]$source, [object]$config
     return $results
 }
 
-function Get-BackupRecord([System.IO.FileInfo]$file, [object]$config, [string]$sevenZipPath, [string]$osqlPath, [string]$origin) {
+function Get-BackupRecord([System.IO.FileInfo]$file, [object]$config, [string]$sevenZipPath, [string]$osqlPath, [string]$origin, [string]$sourceRoot) {
     $validation = switch ($file.Extension.ToLowerInvariant()) {
         ".bak" {
             if ($config.ValidateSqlBackups) {
@@ -215,7 +272,7 @@ function Get-BackupRecord([System.IO.FileInfo]$file, [object]$config, [string]$s
         Validacao = $validation.Status
         DetalheValidacao = $validation.Detalhe
         Replicacoes = @(Get-ReplicationResult $file $config)
-        Nuvem = @(Get-CloudReplicationResult $file $config)
+        Nuvem = @(Get-CloudReplicationResult $file $config $sourceRoot)
     }
 }
 
@@ -266,11 +323,11 @@ foreach ($backupRoot in $backupRoots) {
         (($extensions -contains $_.Extension.ToLowerInvariant()) -or $isSegmentedArchive) -and $_.Name -like $config.BackupNamePattern
     })
     foreach ($file in $files) {
-        $fileEntries += [PSCustomObject]@{ File = $file; Origem = $backupRoot.Origem }
+        $fileEntries += [PSCustomObject]@{ File = $file; Origem = $backupRoot.Origem; Root = $backupRoot.Path }
     }
 }
 $records = @($fileEntries | Sort-Object { $_.File.LastWriteTime } -Descending | ForEach-Object {
-    Get-BackupRecord $_.File $config $sevenZipPath $osqlPath $_.Origem
+    Get-BackupRecord $_.File $config $sevenZipPath $osqlPath $_.Origem $_.Root
 })
 
 $now = Get-Date
